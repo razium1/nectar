@@ -100,42 +100,93 @@ export async function lookupPronunciation(rawWord: string): Promise<Pronunciatio
 }
 
 /**
- * Optional studio neural TTS via OpenAI Audio Speech API if OPENAI_API_KEY is configured.
+ * Synthesizes crisp US English neural TTS audio (MP3):
+ * 1. Uses OpenAI Audio Speech API if OPENAI_API_KEY is configured.
+ * 2. Otherwise falls back to Google's public US English neural TTS endpoint
+ *    so browsers without built-in cloud voices (like Firefox) sound just as
+ *    clear and natural as Chrome.
+ * Results are cached in memory on the server.
  */
 const ttsCache = new Map<string, Buffer>();
 
-export async function synthesizeOpenAITts(text: string): Promise<Buffer | null> {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) return null;
+function cacheTtsBuffer(key: string, buf: Buffer) {
+  if (ttsCache.size > 400) {
+    const firstKey = ttsCache.keys().next().value;
+    if (firstKey) ttsCache.delete(firstKey);
+  }
+  ttsCache.set(key, buf);
+}
 
-  const key = text.trim().toLowerCase();
-  const cached = ttsCache.get(key);
-  if (cached) return cached;
-
+async function synthesizeGoogleTts(text: string): Promise<Buffer | null> {
   try {
-    const res = await fetch('https://api.openai.com/v1/audio/speech', {
-      method: 'POST',
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3500);
+    const url = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en-US&q=${encodeURIComponent(
+      text,
+    )}`;
+    const res = await fetch(url, {
+      signal: controller.signal,
       headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
       },
-      body: JSON.stringify({
-        model: 'tts-1',
-        voice: process.env.OPENAI_TTS_VOICE || 'nova',
-        input: text,
-        speed: 0.94,
-      }),
     });
+    clearTimeout(timeout);
     if (!res.ok) return null;
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('audio')) return null;
     const arrayBuf = await res.arrayBuffer();
     const buf = Buffer.from(arrayBuf);
-    if (ttsCache.size > 300) {
-      const firstKey = ttsCache.keys().next().value;
-      if (firstKey) ttsCache.delete(firstKey);
-    }
-    ttsCache.set(key, buf);
-    return buf;
+    return buf.length > 200 ? buf : null;
   } catch {
     return null;
   }
+}
+
+export async function synthesizeOpenAITts(text: string): Promise<Buffer | null> {
+  const cleaned = text.trim().replace(/\s+/g, ' ').slice(0, 180);
+  if (!cleaned) return null;
+
+  const key = cleaned.toLowerCase();
+  const cached = ttsCache.get(key);
+  if (cached) return cached;
+
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (apiKey) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 4500);
+      const res = await fetch('https://api.openai.com/v1/audio/speech', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'tts-1',
+          voice: process.env.OPENAI_TTS_VOICE || 'nova',
+          input: cleaned,
+          speed: 0.94,
+        }),
+      });
+      clearTimeout(timeout);
+      if (res.ok) {
+        const arrayBuf = await res.arrayBuffer();
+        const buf = Buffer.from(arrayBuf);
+        cacheTtsBuffer(key, buf);
+        return buf;
+      }
+    } catch {
+      // Fall through to Google US English TTS
+    }
+  }
+
+  const googleBuf = await synthesizeGoogleTts(cleaned);
+  if (googleBuf) {
+    cacheTtsBuffer(key, googleBuf);
+    return googleBuf;
+  }
+
+  return null;
 }

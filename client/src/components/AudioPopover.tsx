@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Mic, Play, Volume2, VolumeX, Zap } from 'lucide-react';
-import { audio } from '../utils/audio';
+import { audio, CLOUD_VOICE_URI } from '../utils/audio';
 
 interface AudioPopoverProps {
   compact?: boolean;
@@ -110,39 +110,38 @@ export const AudioPopover: React.FC<AudioPopoverProps> = ({ compact = false }) =
             </button>
           </div>
 
-          {voices.length > 0 && (
-            <div className="audio-voice-section">
-              <label className="audio-voice-label" htmlFor="nectar-voice-select">
-                HOST ANNOUNCER
-              </label>
-              <div className="audio-voice-row">
-                <select
-                  id="nectar-voice-select"
-                  value={selectedUri}
-                  onChange={handleVoiceChange}
-                  className="audio-voice-select"
-                  disabled={speechMuted}
-                >
-                  {voices.slice(0, 14).map((v) => (
-                    <option key={v.voiceURI} value={v.voiceURI}>
-                      {v.name
-                        .replace(/Microsoft |Google |Online \(Natural\) - /g, '')
-                        .slice(0, 26)}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  className="audio-test-btn"
-                  disabled={speechMuted}
-                  onClick={() => audio.speakWord('honeybee', false, false)}
-                  title="Test host voice"
-                >
-                  <Play size={12} /> Test
-                </button>
-              </div>
+          <div className="audio-voice-section">
+            <label className="audio-voice-label" htmlFor="nectar-voice-select">
+              HOST ANNOUNCER
+            </label>
+            <div className="audio-voice-row">
+              <select
+                id="nectar-voice-select"
+                value={selectedUri}
+                onChange={handleVoiceChange}
+                className="audio-voice-select"
+                disabled={speechMuted}
+              >
+                <option value={CLOUD_VOICE_URI}>Cloud Neural (Recommended)</option>
+                {voices.slice(0, 14).map((v) => (
+                  <option key={v.voiceURI} value={v.voiceURI}>
+                    {v.name
+                      .replace(/Microsoft |Google |Online \(Natural\) - /g, '')
+                      .slice(0, 26)}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="audio-test-btn"
+                disabled={speechMuted}
+                onClick={() => audio.speakWord('honeybee', false, true)}
+                title="Test host voice"
+              >
+                <Play size={12} /> Test
+              </button>
             </div>
-          )}
+          </div>
         </div>
       )}
     </div>

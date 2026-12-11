@@ -190,19 +190,19 @@ app.get('/api/pronounce/:word', async (req, res) => {
   const result = await lookupPronunciation(req.params.word);
   res.json({
     ...result,
-    hasStudioTts: Boolean(process.env.OPENAI_API_KEY),
+    hasStudioTts: true,
   });
 });
 
 app.get('/api/tts', async (req, res) => {
-  const text = typeof req.query.text === 'string' ? req.query.text.slice(0, 160) : '';
-  if (!text) {
+  const text = typeof req.query.text === 'string' ? req.query.text.slice(0, 180) : '';
+  if (!text.trim()) {
     res.status(400).json({ error: 'Missing text' });
     return;
   }
   const buf = await synthesizeOpenAITts(text);
   if (!buf) {
-    res.status(404).json({ error: 'Studio TTS not configured' });
+    res.status(503).json({ error: 'TTS temporarily unavailable' });
     return;
   }
   res.setHeader('Content-Type', 'audio/mpeg');

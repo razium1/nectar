@@ -1,5 +1,9 @@
+import { apiUrl } from './api';
+
 const VOICE_PREF_KEY = 'buzzduel_voice_uri_v1';
 const AUDIO_PREFS_KEY = 'nectar_audio_prefs_v1';
+
+export const CLOUD_VOICE_URI = 'cloud-neural';
 
 const HOST_LEAD_INS = [
   'Please spell',
@@ -84,6 +88,7 @@ class AudioEngine {
 
   private qualityVoices: SpeechSynthesisVoice[] = [];
   private preferredVoice: SpeechSynthesisVoice | null = null;
+  private selectedUri: string = CLOUD_VOICE_URI;
   private activeHtmlAudio: HTMLAudioElement | null = null;
   private speakSequenceId = 0;
   private leadInIndex = 0;
@@ -93,7 +98,8 @@ class AudioEngine {
   private speaking = false;
 
   constructor() {
-    // Load persisted mute preferences
+    // Load persisted mute preferences & voice URI
+    let savedUri: string | null = null;
     if (typeof window !== 'undefined') {
       try {
         const raw = localStorage.getItem(AUDIO_PREFS_KEY);
@@ -101,6 +107,10 @@ class AudioEngine {
           const parsed = JSON.parse(raw) as { sfxMuted?: boolean; speechMuted?: boolean };
           this.sfxMuted = Boolean(parsed.sfxMuted);
           this.speechMuted = Boolean(parsed.speechMuted);
+        }
+        savedUri = localStorage.getItem(VOICE_PREF_KEY);
+        if (savedUri === CLOUD_VOICE_URI) {
+          this.selectedUri = CLOUD_VOICE_URI;
         }
       } catch {
         // Ignore storage errors
@@ -112,23 +122,41 @@ class AudioEngine {
         const all = window.speechSynthesis.getVoices();
         if (all.length === 0) return;
 
-        const ranked = all
+        const scored = all
           .map((v) => ({ voice: v, score: scoreVoice(v) }))
           .filter((item) => item.score > 0)
-          .sort((a, b) => b.score - a.score)
-          .map((item) => item.voice);
+          .sort((a, b) => b.score - a.score);
 
+        const ranked = scored.map((item) => item.voice);
         this.qualityVoices = ranked;
 
-        let savedUri: string | null = null;
+        let persisted: string | null = savedUri;
         try {
-          savedUri = localStorage.getItem(VOICE_PREF_KEY);
+          persisted = localStorage.getItem(VOICE_PREF_KEY);
         } catch {
           // Ignore
         }
 
-        const savedMatch = savedUri ? ranked.find((v) => v.voiceURI === savedUri) : null;
-        this.preferredVoice = savedMatch ?? ranked[0] ?? all[0] ?? null;
+        if (persisted === CLOUD_VOICE_URI) {
+          this.selectedUri = CLOUD_VOICE_URI;
+          this.preferredVoice = ranked[0] ?? all[0] ?? null;
+        } else {
+          const savedMatch = persisted ? ranked.find((v) => v.voiceURI === persisted) : null;
+          const topScore = scored[0]?.score ?? 0;
+          if (savedMatch) {
+            this.preferredVoice = savedMatch;
+            this.selectedUri = savedMatch.voiceURI;
+          } else if (topScore >= 45 && ranked[0]) {
+            // High-quality built-in neural voice (e.g. Chrome Google US English, Edge Natural, macOS Premium)
+            this.preferredVoice = ranked[0];
+            this.selectedUri = ranked[0].voiceURI;
+          } else {
+            // Weak/robotic local voices (e.g. Firefox OS/eSpeak) -> default to Cloud Neural + Human Audio!
+            this.preferredVoice = ranked[0] ?? all[0] ?? null;
+            this.selectedUri = CLOUD_VOICE_URI;
+          }
+        }
+
         this.notifyListeners();
       };
 
@@ -196,13 +224,29 @@ class AudioEngine {
   }
 
   public getSelectedVoiceURI(): string {
-    return this.preferredVoice?.voiceURI ?? '';
+    return this.selectedUri;
+  }
+
+  public isUsingCloudVoice(): boolean {
+    return this.selectedUri === CLOUD_VOICE_URI;
   }
 
   public setVoiceByURI(uri: string) {
+    if (uri === CLOUD_VOICE_URI) {
+      this.selectedUri = CLOUD_VOICE_URI;
+      try {
+        localStorage.setItem(VOICE_PREF_KEY, CLOUD_VOICE_URI);
+      } catch {
+        // Ignore
+      }
+      this.notifyListeners();
+      return;
+    }
+
     const found = this.qualityVoices.find((v) => v.voiceURI === uri);
     if (found) {
       this.preferredVoice = found;
+      this.selectedUri = found.voiceURI;
       try {
         localStorage.setItem(VOICE_PREF_KEY, uri);
       } catch {
@@ -228,20 +272,81 @@ class AudioEngine {
     return this.ctx;
   }
 
+  private async fetchDirectDictionaryAudio(word: string): Promise<PronounceApiResponse | null> {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 3000);
+      const res = await fetch(
+        `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`,
+        { signal: controller.signal },
+      );
+      clearTimeout(timeout);
+      if (!res.ok) return null;
+      const data = (await res.json()) as Array<{
+        phonetic?: string;
+        phonetics?: Array<{ text?: string; audio?: string }>;
+      }>;
+      const phonetics: Array<{ text?: string; audio?: string }> = [];
+      let phoneticText: string | null = null;
+      for (const entry of data) {
+        if (!phoneticText && entry.phonetic) phoneticText = entry.phonetic;
+        if (Array.isArray(entry.phonetics)) {
+          for (const p of entry.phonetics) {
+            if (!phoneticText && p.text) phoneticText = p.text;
+            if (p.audio && p.audio.trim().length > 0) phonetics.push(p);
+          }
+        }
+      }
+      const pick =
+        phonetics.find((p) => p.audio?.includes('-us.mp3')) ??
+        phonetics.find((p) => p.audio?.includes('-uk.mp3')) ??
+        phonetics[0];
+      let audioUrl = pick?.audio?.trim() ?? null;
+      if (audioUrl && audioUrl.startsWith('//')) audioUrl = `https:${audioUrl}`;
+      return {
+        word,
+        audioUrl,
+        phonetic: phoneticText,
+        source: audioUrl ? 'dictionary' : 'none',
+        hasStudioTts: true,
+      };
+    } catch {
+      return null;
+    }
+  }
+
   private async fetchPronunciation(word: string): Promise<PronounceApiResponse | null> {
     const key = word.trim().toLowerCase();
     const cached = this.pronounceCache.get(key);
     if (cached) return cached;
 
     try {
-      const res = await fetch(`/api/pronounce/${encodeURIComponent(key)}`);
-      if (!res.ok) return null;
-      const data = (await res.json()) as PronounceApiResponse;
-      this.pronounceCache.set(key, data);
-      return data;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 2800);
+      const res = await fetch(apiUrl(`/api/pronounce/${encodeURIComponent(key)}`), {
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (res.ok) {
+        const data = (await res.json()) as PronounceApiResponse;
+        this.pronounceCache.set(key, data);
+        return data;
+      }
     } catch {
-      return null;
+      // Fall through to direct browser dictionary lookup
     }
+
+    const direct = await this.fetchDirectDictionaryAudio(key);
+    if (direct) {
+      this.pronounceCache.set(key, direct);
+      return direct;
+    }
+    return null;
+  }
+
+  private playCloudTts(text: string, playbackRate = 1.0): Promise<boolean> {
+    const url = apiUrl(`/api/tts?text=${encodeURIComponent(text)}`);
+    return this.playAudioUrl(url, playbackRate);
   }
 
   private playAudioUrl(url: string, playbackRate = 1.0): Promise<boolean> {
@@ -320,33 +425,60 @@ class AudioEngine {
 
     try {
       const leadIn = withLeadIn ? this.nextLeadIn() : null;
+      const useCloud = this.isUsingCloudVoice();
 
-      // Warm the pronunciation cache in the background without blocking playback
+      // Warm the human dictionary pronunciation cache in parallel
       const pronouncePromise = this.fetchPronunciation(word);
 
-      // If server has studio OpenAI neural TTS configured (already detected), play unified line
-      const cached = this.pronounceCache.get(word.trim().toLowerCase());
-      if (cached?.hasStudioTts) {
-        const fullLine = leadIn ? `${leadIn}, ${word}.` : `${word}.`;
-        const played = await this.playAudioUrl(
-          `/api/tts?text=${encodeURIComponent(fullLine)}`,
-          slow ? 0.76 : 1.0,
-        );
-        if (played || seq !== this.speakSequenceId) return;
+      // Cloud Neural mode (default on Firefox & browsers without high-quality local voices)
+      if (useCloud) {
+        if (leadIn) {
+          const fullLine = `${leadIn}, ${word}.`;
+          const played = await this.playCloudTts(fullLine, slow ? 0.78 : 1.0);
+          if (played || seq !== this.speakSequenceId) return;
+
+          // If server TTS is unavailable/offline, fall back to real human dictionary recording
+          const dict = await pronouncePromise;
+          if (seq !== this.speakSequenceId) return;
+          if (dict?.audioUrl) {
+            const dictPlayed = await this.playAudioUrl(dict.audioUrl, slow ? 0.74 : 0.98);
+            if (dictPlayed || seq !== this.speakSequenceId) return;
+          }
+          await this.speakUtterance(fullLine, slow ? 0.72 : 0.92, 1.0);
+          return;
+        }
+
+        // Direct replay / Slow: prefer real human studio dictionary recording first!
+        const dict = await Promise.race([
+          pronouncePromise,
+          this.delay(900).then(() => null),
+        ]);
+        if (seq !== this.speakSequenceId) return;
+
+        if (dict?.audioUrl) {
+          const played = await this.playAudioUrl(dict.audioUrl, slow ? 0.74 : 0.98);
+          if (played || seq !== this.speakSequenceId) return;
+        }
+
+        // Fallback to server Cloud Neural TTS
+        const ttsPlayed = await this.playCloudTts(word, slow ? 0.76 : 1.0);
+        if (ttsPlayed || seq !== this.speakSequenceId) return;
+
+        await this.speakUtterance(word, slow ? 0.68 : 0.9, 1.0);
+        return;
       }
 
-      // For new turns with host lead-in, speak as ONE seamless phrase so there is
-      // zero awkward gap between "Your word is" and the word itself.
+      // High-quality local voice mode (Chrome Google US English, Edge Natural, macOS Premium)
       if (leadIn) {
         if (seq !== this.speakSequenceId) return;
         await this.speakUtterance(`${leadIn}, ${word}.`, slow ? 0.72 : 0.92, 1.0);
         return;
       }
 
-      // For direct word replays, use real human dictionary recording if ready within 280ms
+      // For direct word replays, use real human dictionary recording if ready quickly
       const fastPronounce = await Promise.race([
         pronouncePromise,
-        this.delay(280).then(() => null),
+        this.delay(350).then(() => null),
       ]);
       if (seq !== this.speakSequenceId) return;
 
@@ -371,6 +503,10 @@ class AudioEngine {
     if (seq !== this.speakSequenceId) return;
     this.setSpeaking(true);
     try {
+      if (this.isUsingCloudVoice()) {
+        const played = await this.playCloudTts(text, 0.98);
+        if (played || seq !== this.speakSequenceId) return;
+      }
       await this.speakUtterance(text, 0.93, 1.0);
     } finally {
       if (seq === this.speakSequenceId) {
