@@ -65,6 +65,7 @@ export const DailyBeeView: React.FC<DailyBeeViewProps> = ({
   const celebratedRef = useRef(false);
   const pendingNextAttemptsRef = useRef<DailyWordAttempt[] | null>(null);
   const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const feedbackShownAtRef = useRef<number>(0);
 
   const completedResult = existingResult;
   const currentWord = !completedResult ? puzzle.words[stepIdx] : null;
@@ -97,9 +98,12 @@ export const DailyBeeView: React.FC<DailyBeeViewProps> = ({
   };
 
   // Allow pressing Enter or Space to continue from the miss/feedback screen
+  // Guard against the submit Enter key bubbling/repeating immediately!
   useEffect(() => {
     if (!feedback) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      if (Date.now() - feedbackShownAtRef.current < 450) return;
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         advanceAfterFeedback();
@@ -219,6 +223,8 @@ export const DailyBeeView: React.FC<DailyBeeViewProps> = ({
     const nextAttempts = [...attempts, attempt];
     setAttempts(nextAttempts);
     pendingNextAttemptsRef.current = nextAttempts;
+    feedbackShownAtRef.current = Date.now();
+    inputRef.current?.blur();
     setFeedback(attempt);
 
     // Stay on the miss screen until the player clicks Continue (or presses Enter)
@@ -242,6 +248,7 @@ export const DailyBeeView: React.FC<DailyBeeViewProps> = ({
     }
     if (e.key === 'Enter') {
       e.preventDefault();
+      e.stopPropagation();
       handleSubmitWord();
     }
   };

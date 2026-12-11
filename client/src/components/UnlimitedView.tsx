@@ -58,6 +58,7 @@ export const UnlimitedView: React.FC<UnlimitedViewProps> = ({
   const speakTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingOutcomeRef = useRef<{ gameOver: boolean; nextWordsCount: number } | null>(null);
+  const feedbackShownAtRef = useRef<number>(0);
 
   const currentTier = Math.min(5, 1 + Math.floor(wordsSpelled / 3)) as 1 | 2 | 3 | 4 | 5;
   const tierMeta = TIER_LABELS[currentTier];
@@ -100,6 +101,8 @@ export const UnlimitedView: React.FC<UnlimitedViewProps> = ({
   useEffect(() => {
     if (!feedback) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      if (Date.now() - feedbackShownAtRef.current < 450) return;
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         advanceAfterFeedback();
@@ -167,6 +170,8 @@ export const UnlimitedView: React.FC<UnlimitedViewProps> = ({
       setStreak(nextStreak);
       setBestStreakRun((b) => Math.max(b, nextStreak));
       pendingOutcomeRef.current = { gameOver: false, nextWordsCount: nextCount };
+      feedbackShownAtRef.current = Date.now();
+      inputRef.current?.blur();
       setFeedback({ correct: true, submitted: cleaned, target: currentWord.word });
 
       advanceTimerRef.current = setTimeout(() => {
@@ -182,6 +187,8 @@ export const UnlimitedView: React.FC<UnlimitedViewProps> = ({
         nextWordsCount: wordsSpelled,
       };
       // Stay on miss screen until player clicks Continue (or presses Enter)
+      feedbackShownAtRef.current = Date.now();
+      inputRef.current?.blur();
       setFeedback({ correct: false, submitted: cleaned, target: currentWord.word });
     }
   };
@@ -194,6 +201,7 @@ export const UnlimitedView: React.FC<UnlimitedViewProps> = ({
     }
     if (e.key === 'Enter') {
       e.preventDefault();
+      e.stopPropagation();
       handleSubmit();
     }
   };
