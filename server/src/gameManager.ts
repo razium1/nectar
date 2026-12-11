@@ -872,7 +872,7 @@ export class GameManager {
     room.activeTurn = null;
     this.broadcastRoom(room);
 
-    const pauseMs = isCorrect ? 1800 : 2500;
+    const pauseMs = isCorrect ? 1800 : 3400;
     this.schedule(room, () => {
       if (!this.rooms.has(room.code)) return;
       const alive = room.players.filter((p) => !p.eliminated);

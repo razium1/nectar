@@ -3,6 +3,7 @@ import type {
   DailyWordItem,
   PublicLeaderboardEntry,
   RatedPlayerRecord,
+  UnlimitedLeaderboardEntry,
   WordEntry,
 } from '../../../shared/types';
 import { WORD_BANK, pickWord } from '../../../server/src/words';
@@ -151,4 +152,40 @@ export async function fetchPlayerRecord(guestId: string): Promise<RatedPlayerRec
     // Ignore
   }
   return null;
+}
+
+export async function fetchUnlimitedLeaderboard(
+  myGuestId?: string,
+): Promise<UnlimitedLeaderboardEntry[]> {
+  try {
+    const qs = myGuestId ? `?me=${encodeURIComponent(myGuestId)}` : '';
+    const res = await fetch(apiUrl(`/api/leaderboard/unlimited${qs}`));
+    if (res.ok) {
+      const data = (await res.json()) as { leaderboard: UnlimitedLeaderboardEntry[] };
+      return data.leaderboard ?? [];
+    }
+  } catch {
+    // Ignore when offline
+  }
+  return [];
+}
+
+export async function submitUnlimitedScore(payload: {
+  guestId: string;
+  name: string;
+  avatar: string;
+  words: number;
+  bestStreak: number;
+  tierReached: number;
+}): Promise<void> {
+  if (payload.words <= 0) return;
+  try {
+    await fetch(apiUrl('/api/unlimited/score'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // Ignore when offline
+  }
 }

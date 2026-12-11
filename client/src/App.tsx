@@ -55,6 +55,7 @@ export function App() {
   const [inUnlimited, setInUnlimited] = useState(false);
   const [showArchive, setShowArchive] = useState(false);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [leaderboardTab, setLeaderboardTab] = useState<'rated' | 'unlimited'>('rated');
 
   const recordedMatchKeyRef = useRef<string | null>(null);
   const autoJoinedRef = useRef(false);
@@ -301,17 +302,33 @@ export function App() {
 
   if (inUnlimited && !room) {
     return (
-      <UnlimitedView
-        personalBest={stats.unlimitedBestWords}
-        onFinishRun={(wordsSpelled) => {
-          const updated = recordUnlimitedBest(wordsSpelled);
-          setStats(updated);
-        }}
-        onBack={() => {
-          audio.stopSpeech();
-          setInUnlimited(false);
-        }}
-      />
+      <>
+        <UnlimitedView
+          profile={profile}
+          personalBest={stats.unlimitedBestWords}
+          onFinishRun={(wordsSpelled) => {
+            const updated = recordUnlimitedBest(wordsSpelled);
+            setStats(updated);
+          }}
+          onOpenLeaderboard={() => {
+            setLeaderboardTab('unlimited');
+            setShowLeaderboard(true);
+          }}
+          onBack={() => {
+            audio.stopSpeech();
+            setInUnlimited(false);
+          }}
+        />
+        {showLeaderboard && (
+          <LeaderboardModal
+            myGuestId={profile.guestId}
+            myElo={myElo}
+            myUnlimitedBest={stats.unlimitedBestWords}
+            initialTab={leaderboardTab}
+            onClose={() => setShowLeaderboard(false)}
+          />
+        )}
+      </>
     );
   }
 
@@ -359,7 +376,10 @@ export function App() {
             if (inQueue) handleCancelQueue();
             setInUnlimited(true);
           }}
-          onOpenLeaderboard={() => setShowLeaderboard(true)}
+          onOpenLeaderboard={() => {
+            setLeaderboardTab('rated');
+            setShowLeaderboard(true);
+          }}
           onQuickMatch={handleQuickMatch}
           onCancelQueue={handleCancelQueue}
           onSoloBot={handleSoloBot}
@@ -386,6 +406,8 @@ export function App() {
           <LeaderboardModal
             myGuestId={profile.guestId}
             myElo={myElo}
+            myUnlimitedBest={stats.unlimitedBestWords}
+            initialTab={leaderboardTab}
             onClose={() => setShowLeaderboard(false)}
           />
         )}

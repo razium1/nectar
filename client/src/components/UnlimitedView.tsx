@@ -16,20 +16,24 @@ import {
   VolumeX,
   XCircle,
 } from 'lucide-react';
-import { TIER_LABELS, type WordEntry } from '../../../shared/types';
+import { TIER_LABELS, type PlayerProfile, type WordEntry } from '../../../shared/types';
 import { audio } from '../utils/audio';
-import { fetchUnlimitedWord } from '../utils/api';
+import { fetchUnlimitedWord, submitUnlimitedScore } from '../utils/api';
 import { VoiceSelector } from './VoiceSelector';
 
 interface UnlimitedViewProps {
+  profile: PlayerProfile;
   personalBest: number;
   onFinishRun: (wordsSpelled: number) => void;
+  onOpenLeaderboard: () => void;
   onBack: () => void;
 }
 
 export const UnlimitedView: React.FC<UnlimitedViewProps> = ({
+  profile,
   personalBest,
   onFinishRun,
+  onOpenLeaderboard,
   onBack,
 }) => {
   const [hearts, setHearts] = useState(3);
@@ -52,9 +56,58 @@ export const UnlimitedView: React.FC<UnlimitedViewProps> = ({
   const usedWordsRef = useRef<Set<string>>(new Set());
   const inputRef = useRef<HTMLInputElement | null>(null);
   const speakTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingOutcomeRef = useRef<{ gameOver: boolean; nextWordsCount: number } | null>(null);
 
   const currentTier = Math.min(5, 1 + Math.floor(wordsSpelled / 3)) as 1 | 2 | 3 | 4 | 5;
   const tierMeta = TIER_LABELS[currentTier];
+
+  const advanceAfterFeedback = () => {
+    if (advanceTimerRef.current) {
+      clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
+    const pending = pendingOutcomeRef.current;
+    pendingOutcomeRef.current = null;
+    if (!pending) return;
+
+    if (pending.gameOver) {
+      setFeedback(null);
+      setGameOver(true);
+      onFinishRun(wordsSpelled);
+      submitUnlimitedScore({
+        guestId: profile.guestId,
+        name: profile.name,
+        avatar: profile.avatar,
+        words: wordsSpelled,
+        bestStreak: bestStreakRun,
+        tierReached: currentTier,
+      });
+      if (wordsSpelled > personalBest && wordsSpelled > 0) {
+        audio.playVictory();
+        confetti({
+          particleCount: 90,
+          spread: 80,
+          origin: { y: 0.55 },
+          colors: ['#fbbf24', '#f472b6', '#6ee7b7'],
+        });
+      }
+    } else {
+      loadNextWord(pending.nextWordsCount);
+    }
+  };
+
+  useEffect(() => {
+    if (!feedback) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        advanceAfterFeedback();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [feedback, wordsSpelled, bestStreakRun, currentTier]);
 
   const loadNextWord = async (nextWordsCount: number) => {
     const tier = Math.min(5, 1 + Math.floor(nextWordsCount / 3)) as 1 | 2 | 3 | 4 | 5;
@@ -77,6 +130,7 @@ export const UnlimitedView: React.FC<UnlimitedViewProps> = ({
     loadNextWord(0);
     return () => {
       if (speakTimerRef.current) clearTimeout(speakTimerRef.current);
+      if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current);
       audio.stopSpeech();
     };
   }, []);
@@ -112,35 +166,23 @@ export const UnlimitedView: React.FC<UnlimitedViewProps> = ({
       setWordsSpelled(nextCount);
       setStreak(nextStreak);
       setBestStreakRun((b) => Math.max(b, nextStreak));
+      pendingOutcomeRef.current = { gameOver: false, nextWordsCount: nextCount };
       setFeedback({ correct: true, submitted: cleaned, target: currentWord.word });
 
-      setTimeout(() => {
-        loadNextWord(nextCount);
-      }, 1250);
+      advanceTimerRef.current = setTimeout(() => {
+        advanceAfterFeedback();
+      }, 1150);
     } else {
       audio.playBuzzer();
       const nextHearts = Math.max(0, hearts - 1);
       setHearts(nextHearts);
       setStreak(0);
+      pendingOutcomeRef.current = {
+        gameOver: nextHearts === 0,
+        nextWordsCount: wordsSpelled,
+      };
+      // Stay on miss screen until player clicks Continue (or presses Enter)
       setFeedback({ correct: false, submitted: cleaned, target: currentWord.word });
-
-      setTimeout(() => {
-        if (nextHearts === 0) {
-          setGameOver(true);
-          onFinishRun(wordsSpelled);
-          if (wordsSpelled > personalBest && wordsSpelled > 0) {
-            audio.playVictory();
-            confetti({
-              particleCount: 90,
-              spread: 80,
-              origin: { y: 0.55 },
-              colors: ['#fbbf24', '#f472b6', '#6ee7b7'],
-            });
-          }
-        } else {
-          loadNextWord(wordsSpelled);
-        }
-      }, 1900);
     }
   };
 
@@ -263,6 +305,9 @@ export const UnlimitedView: React.FC<UnlimitedViewProps> = ({
             <button type="button" className="btn btn-gold btn-lg" onClick={handleRestart}>
               <RotateCcw size={18} /> RUN IT BACK
             </button>
+            <button type="button" className="btn btn-cyan btn-lg" onClick={onOpenLeaderboard}>
+              <Trophy size={18} /> LEADERBOARD
+            </button>
             <button type="button" className="btn btn-secondary btn-lg" onClick={handleBack}>
               HOME
             </button>
@@ -291,7 +336,30 @@ export const UnlimitedView: React.FC<UnlimitedViewProps> = ({
                     <span className="compare-arrow">→</span>
                     <span className="correct-answer">{feedback.target.toUpperCase()}</span>
                   </div>
-                  <p className="result-sub">{hearts} heart{hearts === 1 ? '' : 's'} remaining</p>
+                  <p className="result-sub">
+                    {hearts > 0
+                      ? `${hearts} heart${hearts === 1 ? '' : 's'} remaining`
+                      : 'Out of hearts — review the spelling, then view your run!'}
+                  </p>
+                  <div className="victory-actions">
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => audio.speakWord(feedback.target, false, false)}
+                    >
+                      <Volume2 size={15} /> Hear Word
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-gold"
+                      onClick={advanceAfterFeedback}
+                    >
+                      {hearts > 0 ? 'CONTINUE ▸' : 'VIEW RESULTS ▸'}
+                    </button>
+                  </div>
+                  <div className="shortcut-hint">
+                    Press <kbd>Enter</kbd> to continue
+                  </div>
                 </>
               )}
             </div>

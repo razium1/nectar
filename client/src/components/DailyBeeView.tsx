@@ -63,9 +63,51 @@ export const DailyBeeView: React.FC<DailyBeeViewProps> = ({
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const celebratedRef = useRef(false);
+  const pendingNextAttemptsRef = useRef<DailyWordAttempt[] | null>(null);
+  const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const completedResult = existingResult;
   const currentWord = !completedResult ? puzzle.words[stepIdx] : null;
+
+  const advanceAfterFeedback = () => {
+    if (advanceTimerRef.current) {
+      clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
+    const nextAttempts = pendingNextAttemptsRef.current;
+    pendingNextAttemptsRef.current = null;
+    setFeedback(null);
+
+    if (!nextAttempts) return;
+    if (stepIdx + 1 >= puzzle.words.length) {
+      const score = nextAttempts.filter((a) => a.status !== 'missed').length;
+      const totalTimeMs = nextAttempts.reduce((sum, a) => sum + a.timeMs, 0);
+      const result: DailyBeeResult = {
+        dateKey: puzzle.dateKey,
+        puzzleNumber: puzzle.puzzleNumber,
+        attempts: nextAttempts,
+        score,
+        totalTimeMs,
+        completedAt: Date.now(),
+      };
+      onComplete(result);
+    } else {
+      setStepIdx((i) => i + 1);
+    }
+  };
+
+  // Allow pressing Enter or Space to continue from the miss/feedback screen
+  useEffect(() => {
+    if (!feedback) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        advanceAfterFeedback();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [feedback, stepIdx]);
 
   // Countdown clock for next Daily Bee
   useEffect(() => {
@@ -107,7 +149,10 @@ export const DailyBeeView: React.FC<DailyBeeViewProps> = ({
   }, [completedResult]);
 
   useEffect(() => {
-    return () => audio.stopSpeech();
+    return () => {
+      if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current);
+      audio.stopSpeech();
+    };
   }, []);
 
   const toggleSfx = () => {
@@ -173,27 +218,16 @@ export const DailyBeeView: React.FC<DailyBeeViewProps> = ({
 
     const nextAttempts = [...attempts, attempt];
     setAttempts(nextAttempts);
+    pendingNextAttemptsRef.current = nextAttempts;
     setFeedback(attempt);
 
-    const delayMs = isCorrect ? 1450 : 2100;
-    setTimeout(() => {
-      setFeedback(null);
-      if (stepIdx + 1 >= puzzle.words.length) {
-        const score = nextAttempts.filter((a) => a.status !== 'missed').length;
-        const totalTimeMs = nextAttempts.reduce((sum, a) => sum + a.timeMs, 0);
-        const result: DailyBeeResult = {
-          dateKey: puzzle.dateKey,
-          puzzleNumber: puzzle.puzzleNumber,
-          attempts: nextAttempts,
-          score,
-          totalTimeMs,
-          completedAt: Date.now(),
-        };
-        onComplete(result);
-      } else {
-        setStepIdx((i) => i + 1);
-      }
-    }, delayMs);
+    // Stay on the miss screen until the player clicks Continue (or presses Enter)
+    // Auto-advance only on correct answers so misses can be studied!
+    if (isCorrect) {
+      advanceTimerRef.current = setTimeout(() => {
+        advanceAfterFeedback();
+      }, 1350);
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -426,9 +460,28 @@ export const DailyBeeView: React.FC<DailyBeeViewProps> = ({
                   </div>
                   <p className="result-sub">
                     {stepIdx + 1 < puzzle.words.length
-                      ? `Shake it off — Tier ${stepIdx + 2} is up next!`
-                      : 'Wrapping up today’s Daily Bee...'}
+                      ? `Compare your spelling, then continue to Tier ${stepIdx + 2}.`
+                      : 'Compare your spelling, then view your Daily Bee scorecard.'}
                   </p>
+                  <div className="victory-actions">
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => audio.speakWord(feedback.word, false, false)}
+                    >
+                      <Volume2 size={15} /> Hear Word
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-gold"
+                      onClick={advanceAfterFeedback}
+                    >
+                      {stepIdx + 1 < puzzle.words.length ? 'CONTINUE ▸' : 'VIEW SCORECARD ▸'}
+                    </button>
+                  </div>
+                  <div className="shortcut-hint">
+                    Press <kbd>Enter</kbd> to continue
+                  </div>
                 </>
               )}
             </div>

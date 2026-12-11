@@ -127,6 +127,16 @@ export interface PublicLeaderboardEntry {
   losses: number;
 }
 
+export interface UnlimitedLeaderboardEntry {
+  rank: number;
+  isMe?: boolean;
+  name: string;
+  avatar: string;
+  bestWords: number;
+  bestStreak: number;
+  tierReached: number;
+}
+
 export interface AvatarDef {
   id: string;
   label: string;

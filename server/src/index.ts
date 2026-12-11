@@ -5,7 +5,12 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import cors from 'cors';
 import { Server } from 'socket.io';
-import type { BotDifficulty, PlayerProfile, RoomSettings } from '../../shared/types.js';
+import {
+  PIXEL_AVATARS,
+  type BotDifficulty,
+  type PlayerProfile,
+  type RoomSettings,
+} from '../../shared/types.js';
 import { GameManager } from './gameManager.js';
 import {
   getDailyArchiveList,
@@ -103,6 +108,46 @@ app.get('/api/daily/:dateKey', (req, res) => {
 app.get('/api/leaderboard', (req, res) => {
   const me = typeof req.query.me === 'string' ? req.query.me : undefined;
   res.json({ leaderboard: ratingStore.getLeaderboard(25, me) });
+});
+
+const VALID_AVATAR_IDS = new Set(PIXEL_AVATARS.map((a) => a.id));
+
+app.get('/api/leaderboard/unlimited', (req, res) => {
+  const me = typeof req.query.me === 'string' ? req.query.me : undefined;
+  res.json({ leaderboard: ratingStore.getUnlimitedLeaderboard(25, me) });
+});
+
+app.post('/api/unlimited/score', (req, res) => {
+  const body = req.body as Record<string, unknown>;
+  const guestId =
+    typeof body?.guestId === 'string' && /^[a-zA-Z0-9_-]{6,64}$/.test(body.guestId)
+      ? body.guestId
+      : null;
+  if (!guestId) {
+    res.status(400).json({ error: 'Invalid guestId' });
+    return;
+  }
+  const name =
+    typeof body?.name === 'string' && body.name.trim().length > 0
+      ? body.name.trim().replace(/\s+/g, ' ').slice(0, 18)
+      : 'Speller';
+  const avatar =
+    typeof body?.avatar === 'string' && VALID_AVATAR_IDS.has(body.avatar)
+      ? body.avatar
+      : 'worker';
+  const words = Math.min(507, Math.max(0, Math.round(Number(body?.words) || 0)));
+  const bestStreak = Math.min(words, Math.max(0, Math.round(Number(body?.bestStreak) || 0)));
+  const tierReached = Math.min(5, Math.max(1, Math.round(Number(body?.tierReached) || 1)));
+
+  ratingStore.recordUnlimitedRun({
+    guestId,
+    name,
+    avatar,
+    words,
+    bestStreak,
+    tierReached,
+  });
+  res.json({ ok: true });
 });
 
 app.get('/api/player/:guestId', (req, res) => {
