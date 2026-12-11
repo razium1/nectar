@@ -287,11 +287,6 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
 
   const winner = room.winnerId ? room.players.find((p) => p.id === room.winnerId) : null;
 
-  // Render live tiles: show at least `letterCount` slots, expanding if player types more
-  const tileCount = activeTurn
-    ? Math.max(activeTurn.letterCount, displayedInput.length)
-    : 0;
-
   return (
     <div className="arena-shell">
       {/* Top HUD */}
@@ -452,7 +447,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
                       {isMyTurn ? 'YOUR TURN AT THE MIC!' : `${activePlayer.name.toUpperCase()} IS SPELLING...`}
                     </div>
                     <div className="turn-meta">
-                      {activeTurn.letterCount} letters • <em>{activeTurn.partOfSpeech}</em>
+                      Part of speech: <em>{activeTurn.partOfSpeech}</em>
                     </div>
                   </div>
                 </div>
@@ -511,22 +506,22 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
                 <div className="hint-sentence">“{activeTurn.sentence}”</div>
               </div>
 
-              {/* Live Letter-by-Letter Tiles */}
+              {/* Live Letter-by-Letter Tiles (no length spoiler!) */}
               <div className="live-tiles" aria-live="polite">
-                {Array.from({ length: tileCount }).map((_, idx) => {
-                  const char = displayedInput[idx] ?? '';
-                  const isCaret = idx === displayedInput.length && isMyTurn;
-                  return (
-                    <div
-                      key={idx}
-                      className={`letter-tile ${char ? 'filled' : 'empty'} ${
-                        isCaret ? 'caret' : ''
-                      }`}
-                    >
-                      {char.toUpperCase()}
-                    </div>
-                  );
-                })}
+                {displayedInput.length === 0 && !isMyTurn ? (
+                  <div className="tile-waiting-pill">LISTENING...</div>
+                ) : (
+                  <>
+                    {displayedInput.split('').map((char, idx) => (
+                      <div key={idx} className="letter-tile filled">
+                        {char.toUpperCase()}
+                      </div>
+                    ))}
+                    {isMyTurn && (
+                      <div className="letter-tile empty caret" aria-hidden="true" />
+                    )}
+                  </>
+                )}
               </div>
 
               {/* Hardened Spelling Input (only active for current player) */}

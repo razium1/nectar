@@ -1,3 +1,5 @@
+import { WORD_BANK } from './words.js';
+
 export interface PronunciationResult {
   word: string;
   audioUrl: string | null;
@@ -16,19 +18,28 @@ interface DictionaryEntry {
 }
 
 const cache = new Map<string, PronunciationResult>();
+const MAX_CACHE_SIZE = 600;
+const ALLOWED_WORDS = new Set(WORD_BANK.map((w) => w.word.toLowerCase()));
+ALLOWED_WORDS.add('honeybee'); // Used by Host Voice preview
 
 /**
  * Fetches real human-recorded studio pronunciation audio from the public
  * Free Dictionary API (Wiktionary / Oxford recordings) and caches it in memory.
+ * Restricted strictly to words in NECTAR's word bank to prevent proxy abuse.
  */
 export async function lookupPronunciation(rawWord: string): Promise<PronunciationResult> {
   const word = rawWord.trim().toLowerCase().replace(/[^a-z]/g, '');
-  if (!word) {
+  if (!word || !ALLOWED_WORDS.has(word)) {
     return { word: '', audioUrl: null, phonetic: null, source: 'none' };
   }
 
   const cached = cache.get(word);
   if (cached) return cached;
+
+  if (cache.size >= MAX_CACHE_SIZE) {
+    const firstKey = cache.keys().next().value;
+    if (firstKey) cache.delete(firstKey);
+  }
 
   try {
     const controller = new AbortController();

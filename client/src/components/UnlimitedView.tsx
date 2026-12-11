@@ -304,7 +304,7 @@ export const UnlimitedView: React.FC<UnlimitedViewProps> = ({
                       WORD #{wordsSpelled + 1} • TIER {currentTier} ({tierMeta.name.toUpperCase()})
                     </div>
                     <div className="turn-meta">
-                      {currentWord.letterCount} letters • <em>{currentWord.partOfSpeech}</em>
+                      Part of speech: <em>{currentWord.partOfSpeech}</em>
                     </div>
                   </div>
                 </div>
@@ -347,20 +347,12 @@ export const UnlimitedView: React.FC<UnlimitedViewProps> = ({
                 </div>
 
                 <div className="live-tiles">
-                  {Array.from({ length: tileCount }).map((_, idx) => {
-                    const char = draft[idx] ?? '';
-                    const isCaret = idx === draft.length;
-                    return (
-                      <div
-                        key={idx}
-                        className={`letter-tile ${char ? 'filled' : 'empty'} ${
-                          isCaret ? 'caret' : ''
-                        }`}
-                      >
-                        {char.toUpperCase()}
-                      </div>
-                    );
-                  })}
+                  {draft.split('').map((char, idx) => (
+                    <div key={idx} className="letter-tile filled">
+                      {char.toUpperCase()}
+                    </div>
+                  ))}
+                  <div className="letter-tile empty caret" aria-hidden="true" />
                 </div>
 
                 <div className="spelling-input-row">

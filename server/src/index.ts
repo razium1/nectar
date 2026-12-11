@@ -21,16 +21,60 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3001;
 
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://razium1.github.io',
+  'https://nectar-spelling-bee.netlify.app',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+];
+
+const EXTRA_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+const ALLOWED_ORIGINS = new Set([...DEFAULT_ALLOWED_ORIGINS, ...EXTRA_ORIGINS]);
+
+function isOriginAllowed(origin: string | undefined): boolean {
+  if (!origin) return true; // Same-origin or curl/healthchecks
+  return ALLOWED_ORIGINS.has(origin);
+}
+
 const app = express();
-app.use(cors());
-app.use(express.json());
+app.use(
+  cors({
+    origin: (origin, cb) => cb(null, isOriginAllowed(origin)),
+    methods: ['GET', 'POST'],
+  }),
+);
+app.use(express.json({ limit: '16kb' }));
+
+// Lightweight IP rate limiter for REST API endpoints (120 req/min per IP)
+const ipHits = new Map<string, { count: number; resetAt: number }>();
+app.use('/api', (req, res, next) => {
+  const ip = req.ip || 'unknown';
+  const now = Date.now();
+  const entry = ipHits.get(ip);
+  if (!entry || now > entry.resetAt) {
+    ipHits.set(ip, { count: 1, resetAt: now + 60_000 });
+    next();
+    return;
+  }
+  entry.count += 1;
+  if (entry.count > 120) {
+    res.status(429).json({ error: 'Too many requests' });
+    return;
+  }
+  next();
+});
 
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
-    origin: '*',
+    origin: (origin, cb) => cb(null, isOriginAllowed(origin)),
     methods: ['GET', 'POST'],
   },
+  maxHttpBufferSize: 16 * 1024, // 16KB max payload per WebSocket frame
 });
 
 const gameManager = new GameManager(io);
@@ -56,8 +100,9 @@ app.get('/api/daily/:dateKey', (req, res) => {
   res.json(puzzle);
 });
 
-app.get('/api/leaderboard', (_req, res) => {
-  res.json({ leaderboard: ratingStore.getLeaderboard(25) });
+app.get('/api/leaderboard', (req, res) => {
+  const me = typeof req.query.me === 'string' ? req.query.me : undefined;
+  res.json({ leaderboard: ratingStore.getLeaderboard(25, me) });
 });
 
 app.get('/api/player/:guestId', (req, res) => {

@@ -117,6 +117,16 @@ export interface RatedPlayerRecord {
   updatedAt: number;
 }
 
+export interface PublicLeaderboardEntry {
+  rank: number;
+  isMe?: boolean;
+  name: string;
+  avatar: string;
+  elo: number;
+  wins: number;
+  losses: number;
+}
+
 export interface AvatarDef {
   id: string;
   label: string;

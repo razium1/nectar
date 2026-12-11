@@ -445,7 +445,7 @@ export const DailyBeeView: React.FC<DailyBeeViewProps> = ({
                       {TIER_LABELS[currentWord.tier].name.toUpperCase()})
                     </div>
                     <div className="turn-meta">
-                      {currentWord.letterCount} letters • <em>{currentWord.partOfSpeech}</em>
+                      <em>{currentWord.partOfSpeech}</em>
                       {!usedHintThisWord ? (
                         <span className="perfect-tag">
                           <Sparkles size={12} /> Perfect 🟩 Active
@@ -495,20 +495,12 @@ export const DailyBeeView: React.FC<DailyBeeViewProps> = ({
                 </div>
 
                 <div className="live-tiles">
-                  {Array.from({ length: tileCount }).map((_, idx) => {
-                    const char = draft[idx] ?? '';
-                    const isCaret = idx === draft.length;
-                    return (
-                      <div
-                        key={idx}
-                        className={`letter-tile ${char ? 'filled' : 'empty'} ${
-                          isCaret ? 'caret' : ''
-                        }`}
-                      >
-                        {char.toUpperCase()}
-                      </div>
-                    );
-                  })}
+                  {draft.split('').map((char, idx) => (
+                    <div key={idx} className="letter-tile filled">
+                      {char.toUpperCase()}
+                    </div>
+                  ))}
+                  <div className="letter-tile empty caret" aria-hidden="true" />
                 </div>
 
                 <div className="spelling-input-row">

@@ -1,6 +1,7 @@
 import type {
   DailyBeePuzzle,
   DailyWordItem,
+  PublicLeaderboardEntry,
   RatedPlayerRecord,
   WordEntry,
 } from '../../../shared/types';
@@ -125,11 +126,12 @@ export async function fetchUnlimitedWord(
   return { ...entry, letterCount: entry.word.length };
 }
 
-export async function fetchLeaderboard(): Promise<RatedPlayerRecord[]> {
+export async function fetchLeaderboard(myGuestId?: string): Promise<PublicLeaderboardEntry[]> {
   try {
-    const res = await fetch(apiUrl('/api/leaderboard'));
+    const qs = myGuestId ? `?me=${encodeURIComponent(myGuestId)}` : '';
+    const res = await fetch(apiUrl(`/api/leaderboard${qs}`));
     if (res.ok) {
-      const data = (await res.json()) as { leaderboard: RatedPlayerRecord[] };
+      const data = (await res.json()) as { leaderboard: PublicLeaderboardEntry[] };
       return data.leaderboard ?? [];
     }
   } catch {

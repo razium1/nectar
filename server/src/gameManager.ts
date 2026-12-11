@@ -1,16 +1,17 @@
 import type { Server, Socket } from 'socket.io';
-import type {
-  ActiveTurn,
-  BotDifficulty,
-  EloDelta,
-  Player,
-  PlayerProfile,
-  PublicRoomSummary,
-  ReactionEvent,
-  RoomSettings,
-  RoomState,
-  TurnResult,
-  WordEntry,
+import {
+  PIXEL_AVATARS,
+  type ActiveTurn,
+  type BotDifficulty,
+  type EloDelta,
+  type Player,
+  type PlayerProfile,
+  type PublicRoomSummary,
+  type ReactionEvent,
+  type RoomSettings,
+  type RoomState,
+  type TurnResult,
+  type WordEntry,
 } from '../../shared/types.js';
 import { pickWord } from './words.js';
 import { buildBotTurnPlan, pickBotPersona } from './botAI.js';
@@ -68,9 +69,31 @@ function generateRoomCode(existing: Map<string, InternalRoom>): string {
   return Math.random().toString(36).slice(2, 7).toUpperCase();
 }
 
-function sanitizeName(raw: string): string {
+const VALID_AVATARS = new Set(PIXEL_AVATARS.map((a) => a.id));
+const MAX_ACTIVE_ROOMS = 200;
+
+function sanitizeName(raw: unknown): string {
+  if (typeof raw !== 'string') return 'Speller';
   const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 18);
   return cleaned.length > 0 ? cleaned : 'Speller';
+}
+
+function sanitizeAvatar(raw: unknown): string {
+  if (typeof raw === 'string' && VALID_AVATARS.has(raw)) return raw;
+  return 'worker';
+}
+
+function sanitizeGuestId(raw: unknown, fallback: string): string {
+  if (typeof raw === 'string' && /^[a-zA-Z0-9_-]{6,64}$/.test(raw)) {
+    return raw;
+  }
+  return fallback;
+}
+
+function clampInt(val: unknown, min: number, max: number, fallback: number): number {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(num)));
 }
 
 export class GameManager {
@@ -144,7 +167,8 @@ export class GameManager {
       code: room.code,
       phase: room.phase,
       settings: { ...room.settings },
-      players: room.players.map((p) => ({ ...p })),
+      // Strip private guestId from public broadcasts to prevent ELO impersonation
+      players: room.players.map(({ guestId: _hidden, ...p }) => ({ ...p })),
       activeTurn: room.activeTurn ? { ...room.activeTurn } : null,
       lastResult: room.lastResult ? { ...room.lastResult } : null,
       winnerId: room.winnerId,
@@ -181,11 +205,11 @@ export class GameManager {
     this.leaveCurrentRoom(socket);
     this.removeFromQueue(socket.id);
 
-    const guestId = profile.guestId || socket.id;
+    const guestId = sanitizeGuestId(profile?.guestId, socket.id);
     const sanitizedProfile: PlayerProfile = {
       guestId,
-      name: sanitizeName(profile.name),
-      avatar: profile.avatar || 'worker',
+      name: sanitizeName(profile?.name),
+      avatar: sanitizeAvatar(profile?.avatar),
     };
 
     const myRecord = ratingStore.getOrCreate(
@@ -197,8 +221,11 @@ export class GameManager {
     // Prune disconnected sockets in queue
     this.quickMatchQueue = this.quickMatchQueue.filter((q) => q.socket.connected);
 
-    // Match within the same mode (rated vs unrated), preferring closest ELO for rated
-    const candidates = this.quickMatchQueue.filter((q) => q.rated === rated);
+    // Match within the same mode (rated vs unrated), preferring closest ELO for rated.
+    // Prevent self-matching (same guestId) in Rated 1v1 to block ELO win-trading!
+    const candidates = this.quickMatchQueue.filter(
+      (q) => q.rated === rated && (!rated || q.profile.guestId !== guestId),
+    );
     if (candidates.length > 0) {
       candidates.sort(
         (a, b) => Math.abs(a.elo - myRecord.elo) - Math.abs(b.elo - myRecord.elo),
@@ -380,20 +407,27 @@ export class GameManager {
     this.leaveCurrentRoom(socket);
     this.removeFromQueue(socket.id);
 
+    if (this.rooms.size >= MAX_ACTIVE_ROOMS) {
+      return { ok: false, error: 'Server is at room capacity. Try joining an open room!' };
+    }
+
     const code = generateRoomCode(this.rooms);
     const settings: RoomSettings = {
       ...DEFAULT_SETTINGS,
       ...partialSettings,
-      maxPlayers: Math.min(8, Math.max(2, partialSettings?.maxPlayers ?? DEFAULT_SETTINGS.maxPlayers)),
-      startingHearts: Math.min(5, Math.max(1, partialSettings?.startingHearts ?? DEFAULT_SETTINGS.startingHearts)),
-      baseTimerSeconds: Math.min(25, Math.max(10, partialSettings?.baseTimerSeconds ?? DEFAULT_SETTINGS.baseTimerSeconds)),
-      startTier: Math.min(5, Math.max(1, partialSettings?.startTier ?? DEFAULT_SETTINGS.startTier)),
+      maxPlayers: clampInt(partialSettings?.maxPlayers, 2, 8, DEFAULT_SETTINGS.maxPlayers),
+      startingHearts: clampInt(partialSettings?.startingHearts, 1, 5, DEFAULT_SETTINGS.startingHearts),
+      baseTimerSeconds: clampInt(partialSettings?.baseTimerSeconds, 10, 25, DEFAULT_SETTINGS.baseTimerSeconds),
+      startTier: clampInt(partialSettings?.startTier, 1, 5, DEFAULT_SETTINGS.startTier),
+      difficultyMode:
+        partialSettings?.difficultyMode === 'static' ? 'static' : 'dynamic',
     };
 
     const host: Player = {
       id: socket.id,
-      name: sanitizeName(profile.name),
-      avatar: profile.avatar || '🐝',
+      guestId: sanitizeGuestId(profile?.guestId, socket.id),
+      name: sanitizeName(profile?.name),
+      avatar: sanitizeAvatar(profile?.avatar),
       isBot: false,
       isHost: true,
       hearts: settings.startingHearts,

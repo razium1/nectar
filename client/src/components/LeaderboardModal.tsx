@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Crown, Trophy, X } from 'lucide-react';
-import type { RatedPlayerRecord } from '../../../shared/types';
+import type { PublicLeaderboardEntry } from '../../../shared/types';
 import { fetchLeaderboard } from '../utils/api';
 import { PixelAvatar } from './PixelSprites';
 
@@ -15,15 +15,15 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   myElo,
   onClose,
 }) => {
-  const [rows, setRows] = useState<RatedPlayerRecord[]>([]);
+  const [rows, setRows] = useState<PublicLeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetchLeaderboard().then((data) => {
+    fetchLeaderboard(myGuestId).then((data) => {
       setRows(data);
       setLoading(false);
     });
-  }, []);
+  }, [myGuestId]);
 
   return (
     <div className="pixel-modal-backdrop" onClick={onClose}>
@@ -54,8 +54,8 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           <div className="lb-list">
             {rows.map((r, idx) => (
               <div
-                key={r.guestId}
-                className={`lb-row ${r.guestId === myGuestId ? 'is-me' : ''}`}
+                key={`${r.rank}-${r.name}`}
+                className={`lb-row ${r.isMe ? 'is-me' : ''}`}
               >
                 <span className="lb-rank">
                   {idx === 0 ? <Crown size={15} color="#fbbf24" /> : `#${idx + 1}`}

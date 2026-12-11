@@ -2785,3 +2785,13 @@ body {
   font-size: 0.88rem;
   color: var(--gold);
 }
+
+.tile-waiting-pill {
+  font-family: var(--font-pixel);
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+  padding: 10px 16px;
+  border: 1.5px dashed rgba(148, 163, 184, 0.25);
+  border-radius: 2px;
+}

@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import type { RatedPlayerRecord } from '../../shared/types.js';
+import type { PublicLeaderboardEntry, RatedPlayerRecord } from '../../shared/types.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -102,11 +102,20 @@ class RatingStore {
     };
   }
 
-  public getLeaderboard(limit = 25): RatedPlayerRecord[] {
+  public getLeaderboard(limit = 25, requesterGuestId?: string): PublicLeaderboardEntry[] {
     return Array.from(this.records.values())
       .filter((r) => r.wins + r.losses > 0)
       .sort((a, b) => b.elo - a.elo || b.wins - a.wins)
-      .slice(0, limit);
+      .slice(0, limit)
+      .map((r, idx) => ({
+        rank: idx + 1,
+        isMe: requesterGuestId ? r.guestId === requesterGuestId : undefined,
+        name: r.name,
+        avatar: r.avatar,
+        elo: r.elo,
+        wins: r.wins,
+        losses: r.losses,
+      }));
   }
 }
 

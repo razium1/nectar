@@ -1,6 +1,7 @@
 import type { WordEntry } from '../../shared/types.js';
+import { EXTRA_WORDS } from './extraWords.js';
 
-export const WORD_BANK: WordEntry[] = [
+const CORE_WORDS: WordEntry[] = [
   // ==================== TIER 1: WARMUP ====================
   {
     word: 'calendar',
@@ -1110,6 +1111,15 @@ export const WORD_BANK: WordEntry[] = [
     sentence: 'Rainy November afternoons always gave the poet a touch of _____.',
   },
 ];
+
+// Deduplicated combined word bank (~345+ curated words across 5 tiers)
+const seen = new Set<string>();
+export const WORD_BANK: WordEntry[] = [...CORE_WORDS, ...EXTRA_WORDS].filter((entry) => {
+  const key = entry.word.toLowerCase();
+  if (seen.has(key)) return false;
+  seen.add(key);
+  return true;
+});
 
 export function pickWord(tier: 1 | 2 | 3 | 4 | 5, usedWords: Set<string>): WordEntry {
   const normalizedUsed = new Set(Array.from(usedWords).map((w) => w.toLowerCase()));
