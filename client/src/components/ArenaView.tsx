@@ -14,7 +14,6 @@ import {
   Skull,
   Turtle,
   Volume2,
-  VolumeX,
   XCircle,
 } from 'lucide-react';
 import {
@@ -25,7 +24,8 @@ import {
   type RoomState,
 } from '../../../shared/types';
 import { audio } from '../utils/audio';
-import { VoiceSelector } from './VoiceSelector';
+import { AudioPopover } from './AudioPopover';
+import { SpellingDiff } from './SpellingDiff';
 import { PixelAvatar } from './PixelSprites';
 
 interface ArenaViewProps {
@@ -77,8 +77,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
 }) => {
   const [localDraft, setLocalDraft] = useState('');
   const [pasteWarning, setPasteWarning] = useState(false);
-  const [sfxMuted, setSfxMuted] = useState(audio.sfxMuted);
-  const [speechMuted, setSpeechMuted] = useState(audio.speechMuted);
+  const [isSpeaking, setIsSpeaking] = useState(() => audio.getIsSpeaking());
   const [now, setNow] = useState(Date.now());
   const inputRef = useRef<HTMLInputElement | null>(null);
   const speakTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -215,18 +214,11 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
     onLeave();
   };
 
-  const toggleSfx = () => {
-    const next = !sfxMuted;
-    audio.sfxMuted = next;
-    setSfxMuted(next);
-  };
-
-  const toggleSpeech = () => {
-    const next = !speechMuted;
-    audio.speechMuted = next;
-    if (next) audio.stopSpeech();
-    setSpeechMuted(next);
-  };
+  useEffect(() => {
+    return audio.onStateChange(() => {
+      setIsSpeaking(audio.getIsSpeaking());
+    });
+  }, []);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!isMyTurn) return;
@@ -313,24 +305,7 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
         </div>
 
         <div className="hud-right">
-          <VoiceSelector />
-          <button
-            type="button"
-            className={`icon-pill ${speechMuted ? 'muted' : ''}`}
-            onClick={toggleSpeech}
-            title={speechMuted ? 'Unmute Announcer Voice' : 'Mute Announcer Voice'}
-          >
-            {speechMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-            <span>Voice</span>
-          </button>
-          <button
-            type="button"
-            className={`icon-pill ${sfxMuted ? 'muted' : ''}`}
-            onClick={toggleSfx}
-            title={sfxMuted ? 'Unmute Sound Effects' : 'Mute Sound Effects'}
-          >
-            <span>{sfxMuted ? '🔇 SFX' : '🔊 SFX'}</span>
-          </button>
+          <AudioPopover />
         </div>
       </header>
 
@@ -479,11 +454,19 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
               <div className="audio-controls">
                 <button
                   type="button"
-                  className="btn btn-gold btn-sm"
+                  className={`btn btn-gold btn-sm ${isSpeaking ? 'btn-speaking' : ''}`}
                   onClick={() => audio.speakWord(activeTurn.spokenWord, false)}
                   title="Replay word (Tab)"
                 >
-                  <Volume2 size={16} /> Hear Word
+                  <Volume2 size={16} />
+                  <span>{isSpeaking ? 'Speaking' : 'Hear Word'}</span>
+                  {isSpeaking && (
+                    <span className="mini-eq dark" aria-hidden="true">
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                  )}
                 </button>
                 <button
                   type="button"
@@ -563,8 +546,10 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
                     onDrop={blockClipboard}
                     autoComplete="off"
                     autoCorrect="off"
-                    autoCapitalize="off"
+                    autoCapitalize="none"
                     spellCheck={false}
+                    enterKeyHint="send"
+                    inputMode="text"
                     placeholder="Type the word & press Enter..."
                     className={`arcade-input spelling-input ${pasteWarning ? 'shake' : ''}`}
                   />
@@ -614,17 +599,10 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
                   <h2 className="result-title miss">
                     {room.lastResult.reason === 'timeout' ? 'OUT OF TIME!' : 'BUZZED OUT!'}
                   </h2>
-                  <div className="result-compare">
-                    <span className="typed-wrong">
-                      {room.lastResult.submitted
-                        ? room.lastResult.submitted.toUpperCase()
-                        : '(no answer)'}
-                    </span>
-                    <span className="compare-arrow">→</span>
-                    <span className="correct-answer">
-                      {room.lastResult.correctWord.toUpperCase()}
-                    </span>
-                  </div>
+                  <SpellingDiff
+                    submitted={room.lastResult.submitted ?? ''}
+                    target={room.lastResult.correctWord}
+                  />
                   <p className="result-sub">
                     <strong>{room.lastResult.playerName}</strong>{' '}
                     {room.lastResult.eliminated

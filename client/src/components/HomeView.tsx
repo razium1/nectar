@@ -7,8 +7,6 @@ import {
   Infinity as InfinityIcon,
   Lock,
   Trophy,
-  Volume2,
-  VolumeX,
   X,
 } from 'lucide-react';
 import {
@@ -18,7 +16,6 @@ import {
   type PlayerProfile,
   type PublicRoomSummary,
 } from '../../../shared/types';
-import { audio } from '../utils/audio';
 import { statusToEmoji, type DailyBeeHistory } from '../utils/daily';
 import type { LocalStats } from '../utils/storage';
 import {
@@ -27,6 +24,8 @@ import {
   PixelMoonlitGardenBackdrop,
 } from './PixelArt';
 import { isAvatarUnlocked, PixelAvatar } from './PixelSprites';
+import { AudioPopover } from './AudioPopover';
+import { ProfileModal } from './ProfileModal';
 
 interface HomeViewProps {
   profile: PlayerProfile;
@@ -83,19 +82,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [botDiff, setBotDiff] = useState<BotDifficulty>('sharp');
   const [joinCode, setJoinCode] = useState('');
   const [showHowTo, setShowHowTo] = useState(false);
-  const [muted, setMuted] = useState(audio.sfxMuted && audio.speechMuted);
+  const [showProfile, setShowProfile] = useState(false);
 
   const todayDailyResult = dailyPuzzle
     ? dailyHistory.resultsByDate[dailyPuzzle.dateKey] ?? null
     : null;
-
-  const toggleAllAudio = () => {
-    const next = !muted;
-    audio.sfxMuted = next;
-    audio.speechMuted = next;
-    if (next) audio.stopSpeech();
-    setMuted(next);
-  };
 
   const handleJoinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -115,28 +106,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div className="corner-controls left">
           <button
             type="button"
-            className="pixel-icon-btn"
-            onClick={() => setView('swarm')}
-            title="Open Hive Party Multiplayer"
+            className="pixel-icon-btn profile-pill-btn"
+            onClick={() => setShowProfile(true)}
+            title="Edit Speller Profile & Bee Avatar"
           >
-            🐝 HIVE PARTY
+            <PixelAvatar avatarId={profile.avatar} size={20} />
+            <span className="profile-pill-name">{profile.name || 'Speller'}</span>
           </button>
         </div>
 
         <div className="corner-controls right">
-          <button
-            type="button"
-            className="pixel-icon-btn"
-            onClick={toggleAllAudio}
-            title={muted ? 'Unmute Audio' : 'Mute Audio'}
-          >
-            {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-          </button>
+          <AudioPopover compact />
           <button
             type="button"
             className="pixel-icon-btn"
             onClick={() => setShowHowTo(true)}
             title="How to Play"
+            aria-label="How to Play"
           >
             <HelpCircle size={16} />
           </button>
@@ -157,30 +143,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <main className="landing-cta-stack">
           {error && <div className="error-banner">{error}</div>}
 
-          <button
-            type="button"
-            className="how-to-link"
-            onClick={() => setShowHowTo(true)}
-          >
-            ▸ HOW TO PLAY
-          </button>
-
-          {/* Highlighted Multiplayer Portal Box */}
-          <button
-            type="button"
-            className="swarm-portal-btn"
-            onClick={() => setView('swarm')}
-          >
-            <span className="portal-tag">LIVE · MULTIPLAYER</span>
-            <div className="portal-main">
-              <span className="portal-title">🐝 HIVE PARTY</span>
-              <span className="portal-live">
-                <span className={`live-dot ${connected ? 'on' : ''}`} />
-                {connected ? `${Math.max(1, playersOnline)} online` : 'connecting...'}
-              </span>
-            </div>
-          </button>
-
           {/* Primary Daily Bee Action Box */}
           <button
             type="button"
@@ -199,6 +161,42 @@ export const HomeView: React.FC<HomeViewProps> = ({
             )}
           </button>
 
+          {/* Secondary Mode Cards: Hive Party + Unlimited */}
+          <div className="landing-mode-row">
+            <button
+              type="button"
+              className="swarm-portal-btn"
+              onClick={() => setView('swarm')}
+            >
+              <span className="portal-tag">LIVE · MULTIPLAYER</span>
+              <div className="portal-main">
+                <span className="portal-title">🐝 HIVE PARTY</span>
+                <span className="portal-live">
+                  <span className={`live-dot ${connected ? 'on' : ''}`} />
+                  {connected ? `${Math.max(1, playersOnline)} online` : 'connecting...'}
+                </span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className="unlimited-portal-btn"
+              onClick={onOpenUnlimited}
+            >
+              <span className="portal-tag cyan">SOLO · ENDLESS</span>
+              <div className="portal-main">
+                <span className="portal-title">
+                  <InfinityIcon size={16} /> UNLIMITED
+                </span>
+                <span className="portal-live">
+                  {stats.unlimitedBestWords > 0
+                    ? `Best ${stats.unlimitedBestWords}`
+                    : '3 hearts · climb tiers'}
+                </span>
+              </div>
+            </button>
+          </div>
+
           {/* Bottom Meta Strip */}
           <div className="landing-meta-bar">
             <span className="meta-stat">
@@ -215,20 +213,32 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 type="button"
                 className="meta-chip"
-                onClick={onOpenUnlimited}
+                onClick={onOpenLeaderboard}
               >
-                <InfinityIcon size={13} /> UNLIMITED
+                <Trophy size={12} /> LEADERBOARD
               </button>
               <button
                 type="button"
                 className="meta-chip"
-                onClick={onOpenLeaderboard}
+                onClick={() => setShowHowTo(true)}
               >
-                <Trophy size={12} /> TOP
+                ? RULES
               </button>
             </div>
           </div>
         </main>
+
+        {/* Profile Modal */}
+        {showProfile && (
+          <ProfileModal
+            profile={profile}
+            onChangeProfile={onChangeProfile}
+            dailyBestStreak={dailyHistory.bestStreak}
+            wins={stats.wins}
+            elo={myElo}
+            onClose={() => setShowProfile(false)}
+          />
+        )}
 
         {/* How to Play Modal */}
         {showHowTo && (
@@ -299,14 +309,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <span className="pixel-stat-badge" title="Daily Streak">
           <Flame size={13} /> {dailyHistory.bestStreak}d
         </span>
-        <button
-          type="button"
-          className="pixel-icon-btn"
-          onClick={toggleAllAudio}
-          title={muted ? 'Unmute Audio' : 'Mute Audio'}
-        >
-          {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
-        </button>
+        <AudioPopover compact />
       </div>
 
       {/* Centered Header */}

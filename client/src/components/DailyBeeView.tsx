@@ -14,7 +14,6 @@ import {
   Sparkles,
   Turtle,
   Volume2,
-  VolumeX,
   XCircle,
 } from 'lucide-react';
 import {
@@ -25,7 +24,8 @@ import {
   type DailyWordStatus,
 } from '../../../shared/types';
 import { audio } from '../utils/audio';
-import { VoiceSelector } from './VoiceSelector';
+import { AudioPopover } from './AudioPopover';
+import { SpellingDiff } from './SpellingDiff';
 import {
   formatCountdown,
   formatShareText,
@@ -57,8 +57,7 @@ export const DailyBeeView: React.FC<DailyBeeViewProps> = ({
   const [feedback, setFeedback] = useState<DailyWordAttempt | null>(null);
   const [pasteWarning, setPasteWarning] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [sfxMuted, setSfxMuted] = useState(audio.sfxMuted);
-  const [speechMuted, setSpeechMuted] = useState(audio.speechMuted);
+  const [isSpeaking, setIsSpeaking] = useState(() => audio.getIsSpeaking());
   const [now, setNow] = useState(() => Date.now());
 
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -159,18 +158,11 @@ export const DailyBeeView: React.FC<DailyBeeViewProps> = ({
     };
   }, []);
 
-  const toggleSfx = () => {
-    const next = !sfxMuted;
-    audio.sfxMuted = next;
-    setSfxMuted(next);
-  };
-
-  const toggleSpeech = () => {
-    const next = !speechMuted;
-    audio.speechMuted = next;
-    if (next) audio.stopSpeech();
-    setSpeechMuted(next);
-  };
+  useEffect(() => {
+    return audio.onStateChange(() => {
+      setIsSpeaking(audio.getIsSpeaking());
+    });
+  }, []);
 
   const handleSlowVoice = () => {
     if (!currentWord) return;
@@ -288,22 +280,7 @@ export const DailyBeeView: React.FC<DailyBeeViewProps> = ({
         </div>
 
         <div className="hud-right">
-          <VoiceSelector />
-          <button
-            type="button"
-            className={`icon-pill ${speechMuted ? 'muted' : ''}`}
-            onClick={toggleSpeech}
-          >
-            {speechMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-            <span>Voice</span>
-          </button>
-          <button
-            type="button"
-            className={`icon-pill ${sfxMuted ? 'muted' : ''}`}
-            onClick={toggleSfx}
-          >
-            <span>{sfxMuted ? '🔇 SFX' : '🔊 SFX'}</span>
-          </button>
+          <AudioPopover />
         </div>
       </header>
 
@@ -460,11 +437,7 @@ export const DailyBeeView: React.FC<DailyBeeViewProps> = ({
                 <>
                   <XCircle size={46} className="result-icon miss" />
                   <h2 className="result-title miss">MISSED 🟥</h2>
-                  <div className="result-compare">
-                    <span className="typed-wrong">{feedback.submitted.toUpperCase()}</span>
-                    <span className="compare-arrow">→</span>
-                    <span className="correct-answer">{feedback.word.toUpperCase()}</span>
-                  </div>
+                  <SpellingDiff submitted={feedback.submitted} target={feedback.word} />
                   <p className="result-sub">
                     {stepIdx + 1 < puzzle.words.length
                       ? `Compare your spelling, then continue to Tier ${stepIdx + 2}.`
@@ -528,11 +501,19 @@ export const DailyBeeView: React.FC<DailyBeeViewProps> = ({
                 <div className="audio-controls">
                   <button
                     type="button"
-                    className="btn btn-gold btn-sm"
+                    className={`btn btn-gold btn-sm ${isSpeaking ? 'btn-speaking' : ''}`}
                     onClick={() => audio.speakWord(currentWord.word, false)}
                     title="Free replay (Tab)"
                   >
-                    <Volume2 size={16} /> Hear Word
+                    <Volume2 size={16} />
+                    <span>{isSpeaking ? 'Speaking' : 'Hear Word'}</span>
+                    {isSpeaking && (
+                      <span className="mini-eq dark" aria-hidden="true">
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                    )}
                   </button>
                   <button
                     type="button"
@@ -602,8 +583,10 @@ export const DailyBeeView: React.FC<DailyBeeViewProps> = ({
                     onDrop={blockClipboard}
                     autoComplete="off"
                     autoCorrect="off"
-                    autoCapitalize="off"
+                    autoCapitalize="none"
                     spellCheck={false}
+                    enterKeyHint="send"
+                    inputMode="text"
                     placeholder="Type the word & press Enter..."
                     className={`arcade-input spelling-input ${pasteWarning ? 'shake' : ''}`}
                   />

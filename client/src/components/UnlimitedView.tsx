@@ -13,13 +13,13 @@ import {
   Trophy,
   Turtle,
   Volume2,
-  VolumeX,
   XCircle,
 } from 'lucide-react';
 import { TIER_LABELS, type PlayerProfile, type WordEntry } from '../../../shared/types';
 import { audio } from '../utils/audio';
 import { fetchUnlimitedWord, submitUnlimitedScore } from '../utils/api';
-import { VoiceSelector } from './VoiceSelector';
+import { AudioPopover } from './AudioPopover';
+import { SpellingDiff } from './SpellingDiff';
 
 interface UnlimitedViewProps {
   profile: PlayerProfile;
@@ -50,8 +50,7 @@ export const UnlimitedView: React.FC<UnlimitedViewProps> = ({
   } | null>(null);
   const [gameOver, setGameOver] = useState(false);
   const [pasteWarning, setPasteWarning] = useState(false);
-  const [sfxMuted, setSfxMuted] = useState(audio.sfxMuted);
-  const [speechMuted, setSpeechMuted] = useState(audio.speechMuted);
+  const [isSpeaking, setIsSpeaking] = useState(() => audio.getIsSpeaking());
 
   const usedWordsRef = useRef<Set<string>>(new Set());
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -62,6 +61,12 @@ export const UnlimitedView: React.FC<UnlimitedViewProps> = ({
 
   const currentTier = Math.min(5, 1 + Math.floor(wordsSpelled / 3)) as 1 | 2 | 3 | 4 | 5;
   const tierMeta = TIER_LABELS[currentTier];
+
+  useEffect(() => {
+    return audio.onStateChange(() => {
+      setIsSpeaking(audio.getIsSpeaking());
+    });
+  }, []);
 
   const advanceAfterFeedback = () => {
     if (advanceTimerRef.current) {
@@ -233,30 +238,7 @@ export const UnlimitedView: React.FC<UnlimitedViewProps> = ({
         </div>
 
         <div className="hud-right">
-          <VoiceSelector />
-          <button
-            type="button"
-            className={`icon-pill ${speechMuted ? 'muted' : ''}`}
-            onClick={() => {
-              const next = !speechMuted;
-              audio.speechMuted = next;
-              if (next) audio.stopSpeech();
-              setSpeechMuted(next);
-            }}
-          >
-            {speechMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-          </button>
-          <button
-            type="button"
-            className={`icon-pill ${sfxMuted ? 'muted' : ''}`}
-            onClick={() => {
-              const next = !sfxMuted;
-              audio.sfxMuted = next;
-              setSfxMuted(next);
-            }}
-          >
-            <span>{sfxMuted ? '🔇' : '🔊'}</span>
-          </button>
+          <AudioPopover />
         </div>
       </header>
 
@@ -325,7 +307,7 @@ export const UnlimitedView: React.FC<UnlimitedViewProps> = ({
         <section
           className={`arcade-card daily-stage-card ${
             feedback ? (feedback.correct ? 'result-ok' : 'result-miss') : ''
-          }`}
+          } ${streak >= 3 && !feedback ? 'streak-hot' : ''}`}
         >
           {feedback ? (
             <div className="hub-result">
@@ -339,11 +321,7 @@ export const UnlimitedView: React.FC<UnlimitedViewProps> = ({
                 <>
                   <XCircle size={44} className="result-icon miss" />
                   <h2 className="result-title miss">MISSED!</h2>
-                  <div className="result-compare">
-                    <span className="typed-wrong">{feedback.submitted.toUpperCase()}</span>
-                    <span className="compare-arrow">→</span>
-                    <span className="correct-answer">{feedback.target.toUpperCase()}</span>
-                  </div>
+                  <SpellingDiff submitted={feedback.submitted} target={feedback.target} />
                   <p className="result-sub">
                     {hearts > 0
                       ? `${hearts} heart${hearts === 1 ? '' : 's'} remaining`
@@ -396,10 +374,18 @@ export const UnlimitedView: React.FC<UnlimitedViewProps> = ({
                 <div className="audio-controls">
                   <button
                     type="button"
-                    className="btn btn-gold btn-sm"
+                    className={`btn btn-gold btn-sm ${isSpeaking ? 'btn-speaking' : ''}`}
                     onClick={() => audio.speakWord(currentWord.word, false, false)}
                   >
-                    <Volume2 size={16} /> Hear Word
+                    <Volume2 size={16} />
+                    <span>{isSpeaking ? 'Speaking' : 'Hear Word'}</span>
+                    {isSpeaking && (
+                      <span className="mini-eq dark" aria-hidden="true">
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                    )}
                   </button>
                   <button
                     type="button"
@@ -474,8 +460,10 @@ export const UnlimitedView: React.FC<UnlimitedViewProps> = ({
                     onDrop={blockClipboard}
                     autoComplete="off"
                     autoCorrect="off"
-                    autoCapitalize="off"
+                    autoCapitalize="none"
                     spellCheck={false}
+                    enterKeyHint="send"
+                    inputMode="text"
                     placeholder="Type the word & press Enter..."
                     className={`arcade-input spelling-input ${pasteWarning ? 'shake' : ''}`}
                   />

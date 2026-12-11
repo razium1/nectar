@@ -1,4 +1,5 @@
 const VOICE_PREF_KEY = 'buzzduel_voice_uri_v1';
+const AUDIO_PREFS_KEY = 'nectar_audio_prefs_v1';
 
 const HOST_LEAD_INS = [
   'Please spell',
@@ -88,8 +89,24 @@ class AudioEngine {
   private leadInIndex = 0;
   private pronounceCache = new Map<string, PronounceApiResponse>();
   private listeners = new Set<() => void>();
+  private stateListeners = new Set<() => void>();
+  private speaking = false;
 
   constructor() {
+    // Load persisted mute preferences
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = localStorage.getItem(AUDIO_PREFS_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as { sfxMuted?: boolean; speechMuted?: boolean };
+          this.sfxMuted = Boolean(parsed.sfxMuted);
+          this.speechMuted = Boolean(parsed.speechMuted);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
+
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       const loadVoices = () => {
         const all = window.speechSynthesis.getVoices();
@@ -125,8 +142,53 @@ class AudioEngine {
     return () => this.listeners.delete(cb);
   }
 
+  public onStateChange(cb: () => void): () => void {
+    this.stateListeners.add(cb);
+    return () => this.stateListeners.delete(cb);
+  }
+
   private notifyListeners() {
     for (const cb of this.listeners) cb();
+    this.notifyState();
+  }
+
+  private notifyState() {
+    for (const cb of this.stateListeners) cb();
+  }
+
+  private persistAudioPrefs() {
+    try {
+      localStorage.setItem(
+        AUDIO_PREFS_KEY,
+        JSON.stringify({ sfxMuted: this.sfxMuted, speechMuted: this.speechMuted }),
+      );
+    } catch {
+      // Ignore
+    }
+  }
+
+  public setSfxMuted(muted: boolean) {
+    this.sfxMuted = muted;
+    this.persistAudioPrefs();
+    this.notifyState();
+  }
+
+  public setSpeechMuted(muted: boolean) {
+    this.speechMuted = muted;
+    if (muted) this.stopSpeech();
+    this.persistAudioPrefs();
+    this.notifyState();
+  }
+
+  public getIsSpeaking(): boolean {
+    return this.speaking;
+  }
+
+  private setSpeaking(val: boolean) {
+    if (this.speaking !== val) {
+      this.speaking = val;
+      this.notifyState();
+    }
   }
 
   public getQualityVoices(): SpeechSynthesisVoice[] {
@@ -254,45 +316,52 @@ class AudioEngine {
     if (this.speechMuted) return;
     this.stopSpeech();
     const seq = ++this.speakSequenceId;
+    this.setSpeaking(true);
 
-    const leadIn = withLeadIn ? this.nextLeadIn() : null;
+    try {
+      const leadIn = withLeadIn ? this.nextLeadIn() : null;
 
-    // Warm the pronunciation cache in the background without blocking playback
-    const pronouncePromise = this.fetchPronunciation(word);
+      // Warm the pronunciation cache in the background without blocking playback
+      const pronouncePromise = this.fetchPronunciation(word);
 
-    // If server has studio OpenAI neural TTS configured (already detected), play unified line
-    const cached = this.pronounceCache.get(word.trim().toLowerCase());
-    if (cached?.hasStudioTts) {
-      const fullLine = leadIn ? `${leadIn}, ${word}.` : `${word}.`;
-      const played = await this.playAudioUrl(
-        `/api/tts?text=${encodeURIComponent(fullLine)}`,
-        slow ? 0.76 : 1.0,
-      );
-      if (played || seq !== this.speakSequenceId) return;
-    }
+      // If server has studio OpenAI neural TTS configured (already detected), play unified line
+      const cached = this.pronounceCache.get(word.trim().toLowerCase());
+      if (cached?.hasStudioTts) {
+        const fullLine = leadIn ? `${leadIn}, ${word}.` : `${word}.`;
+        const played = await this.playAudioUrl(
+          `/api/tts?text=${encodeURIComponent(fullLine)}`,
+          slow ? 0.76 : 1.0,
+        );
+        if (played || seq !== this.speakSequenceId) return;
+      }
 
-    // For new turns with host lead-in, speak as ONE seamless phrase so there is
-    // zero awkward gap between "Your word is" and the word itself.
-    if (leadIn) {
+      // For new turns with host lead-in, speak as ONE seamless phrase so there is
+      // zero awkward gap between "Your word is" and the word itself.
+      if (leadIn) {
+        if (seq !== this.speakSequenceId) return;
+        await this.speakUtterance(`${leadIn}, ${word}.`, slow ? 0.72 : 0.92, 1.0);
+        return;
+      }
+
+      // For direct word replays, use real human dictionary recording if ready within 280ms
+      const fastPronounce = await Promise.race([
+        pronouncePromise,
+        this.delay(280).then(() => null),
+      ]);
       if (seq !== this.speakSequenceId) return;
-      await this.speakUtterance(`${leadIn}, ${word}.`, slow ? 0.72 : 0.92, 1.0);
-      return;
+
+      if (fastPronounce?.audioUrl) {
+        const played = await this.playAudioUrl(fastPronounce.audioUrl, slow ? 0.74 : 0.98);
+        if (played || seq !== this.speakSequenceId) return;
+      }
+
+      // Clean immediate fallback to top-ranked natural/enhanced host voice
+      await this.speakUtterance(word, slow ? 0.68 : 0.9, 1.0);
+    } finally {
+      if (seq === this.speakSequenceId) {
+        this.setSpeaking(false);
+      }
     }
-
-    // For direct word replays, use real human dictionary recording if ready within 280ms
-    const fastPronounce = await Promise.race([
-      pronouncePromise,
-      this.delay(280).then(() => null),
-    ]);
-    if (seq !== this.speakSequenceId) return;
-
-    if (fastPronounce?.audioUrl) {
-      const played = await this.playAudioUrl(fastPronounce.audioUrl, slow ? 0.74 : 0.98);
-      if (played || seq !== this.speakSequenceId) return;
-    }
-
-    // Clean immediate fallback to top-ranked natural/enhanced host voice
-    await this.speakUtterance(word, slow ? 0.68 : 0.9, 1.0);
   }
 
   public async speakText(text: string) {
@@ -300,7 +369,14 @@ class AudioEngine {
     this.stopSpeech();
     const seq = ++this.speakSequenceId;
     if (seq !== this.speakSequenceId) return;
-    await this.speakUtterance(text, 0.93, 1.0);
+    this.setSpeaking(true);
+    try {
+      await this.speakUtterance(text, 0.93, 1.0);
+    } finally {
+      if (seq === this.speakSequenceId) {
+        this.setSpeaking(false);
+      }
+    }
   }
 
   public stopSpeech() {
@@ -317,6 +393,7 @@ class AudioEngine {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
+    this.setSpeaking(false);
   }
 
   private tone(
