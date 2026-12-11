@@ -1,0 +1,14 @@
+{
+  "name": "spell-party",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Head-to-head and party spelling bee web game with live typing",
+  "scripts": {
+    "dev": "concurrently -n SERVER,CLIENT -c yellow,cyan \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
+    "build": "npm run build --prefix server && npm run build --prefix client",
+    "start": "npm run start --prefix server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

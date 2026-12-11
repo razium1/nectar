@@ -1,0 +1,11 @@
+node_modules/
+client/node_modules/
+server/node_modules/
+client/dist/
+server/dist/
+.netlify/
+.DS_Store
+*.log
+.env
+.env.local
+server/data/
