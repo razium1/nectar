@@ -304,7 +304,15 @@ export const UnlimitedView: React.FC<UnlimitedViewProps> = ({
                       WORD #{wordsSpelled + 1} • TIER {currentTier} ({tierMeta.name.toUpperCase()})
                     </div>
                     <div className="turn-meta">
-                      Part of speech: <em>{currentWord.partOfSpeech}</em>
+                      {currentWord.tier <= 2 ? (
+                        <>
+                          {currentWord.letterCount} letters • <em>{currentWord.partOfSpeech}</em>
+                        </>
+                      ) : (
+                        <>
+                          <em>{currentWord.partOfSpeech}</em> • <span>length hidden</span>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -347,12 +355,31 @@ export const UnlimitedView: React.FC<UnlimitedViewProps> = ({
                 </div>
 
                 <div className="live-tiles">
-                  {draft.split('').map((char, idx) => (
-                    <div key={idx} className="letter-tile filled">
-                      {char.toUpperCase()}
-                    </div>
-                  ))}
-                  <div className="letter-tile empty caret" aria-hidden="true" />
+                  {currentWord.tier <= 2 ? (
+                    Array.from({ length: tileCount }).map((_, idx) => {
+                      const char = draft[idx] ?? '';
+                      const isCaret = idx === draft.length;
+                      return (
+                        <div
+                          key={idx}
+                          className={`letter-tile ${char ? 'filled' : 'empty'} ${
+                            isCaret ? 'caret' : ''
+                          }`}
+                        >
+                          {char.toUpperCase()}
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <>
+                      {draft.split('').map((char, idx) => (
+                        <div key={idx} className="letter-tile filled">
+                          {char.toUpperCase()}
+                        </div>
+                      ))}
+                      <div className="letter-tile empty caret" aria-hidden="true" />
+                    </>
+                  )}
                 </div>
 
                 <div className="spelling-input-row">

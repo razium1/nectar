@@ -445,7 +445,15 @@ export const DailyBeeView: React.FC<DailyBeeViewProps> = ({
                       {TIER_LABELS[currentWord.tier].name.toUpperCase()})
                     </div>
                     <div className="turn-meta">
-                      <em>{currentWord.partOfSpeech}</em>
+                      {currentWord.tier <= 2 ? (
+                        <>
+                          {currentWord.letterCount} letters • <em>{currentWord.partOfSpeech}</em>
+                        </>
+                      ) : (
+                        <>
+                          <em>{currentWord.partOfSpeech}</em> • <span>length hidden</span>
+                        </>
+                      )}
                       {!usedHintThisWord ? (
                         <span className="perfect-tag">
                           <Sparkles size={12} /> Perfect 🟩 Active
@@ -495,12 +503,31 @@ export const DailyBeeView: React.FC<DailyBeeViewProps> = ({
                 </div>
 
                 <div className="live-tiles">
-                  {draft.split('').map((char, idx) => (
-                    <div key={idx} className="letter-tile filled">
-                      {char.toUpperCase()}
-                    </div>
-                  ))}
-                  <div className="letter-tile empty caret" aria-hidden="true" />
+                  {currentWord.tier <= 2 ? (
+                    Array.from({ length: tileCount }).map((_, idx) => {
+                      const char = draft[idx] ?? '';
+                      const isCaret = idx === draft.length;
+                      return (
+                        <div
+                          key={idx}
+                          className={`letter-tile ${char ? 'filled' : 'empty'} ${
+                            isCaret ? 'caret' : ''
+                          }`}
+                        >
+                          {char.toUpperCase()}
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <>
+                      {draft.split('').map((char, idx) => (
+                        <div key={idx} className="letter-tile filled">
+                          {char.toUpperCase()}
+                        </div>
+                      ))}
+                      <div className="letter-tile empty caret" aria-hidden="true" />
+                    </>
+                  )}
                 </div>
 
                 <div className="spelling-input-row">

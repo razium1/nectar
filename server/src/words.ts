@@ -1,5 +1,6 @@
 import type { WordEntry } from '../../shared/types.js';
 import { EXTRA_WORDS } from './extraWords.js';
+import { MORE_WORDS } from './moreWords.js';
 
 const CORE_WORDS: WordEntry[] = [
   // ==================== TIER 1: WARMUP ====================
@@ -1112,14 +1113,16 @@ const CORE_WORDS: WordEntry[] = [
   },
 ];
 
-// Deduplicated combined word bank (~345+ curated words across 5 tiers)
+// Deduplicated combined word bank (500+ curated words across 5 tiers)
 const seen = new Set<string>();
-export const WORD_BANK: WordEntry[] = [...CORE_WORDS, ...EXTRA_WORDS].filter((entry) => {
-  const key = entry.word.toLowerCase();
-  if (seen.has(key)) return false;
-  seen.add(key);
-  return true;
-});
+export const WORD_BANK: WordEntry[] = [...CORE_WORDS, ...EXTRA_WORDS, ...MORE_WORDS].filter(
+  (entry) => {
+    const key = entry.word.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  },
+);
 
 export function pickWord(tier: 1 | 2 | 3 | 4 | 5, usedWords: Set<string>): WordEntry {
   const normalizedUsed = new Set(Array.from(usedWords).map((w) => w.toLowerCase()));

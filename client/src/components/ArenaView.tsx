@@ -447,7 +447,15 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
                       {isMyTurn ? 'YOUR TURN AT THE MIC!' : `${activePlayer.name.toUpperCase()} IS SPELLING...`}
                     </div>
                     <div className="turn-meta">
-                      Part of speech: <em>{activeTurn.partOfSpeech}</em>
+                      {activeTurn.tier <= 2 ? (
+                        <>
+                          {activeTurn.letterCount} letters • <em>{activeTurn.partOfSpeech}</em>
+                        </>
+                      ) : (
+                        <>
+                          <em>{activeTurn.partOfSpeech}</em> • <span>length hidden</span>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -506,9 +514,26 @@ export const ArenaView: React.FC<ArenaViewProps> = ({
                 <div className="hint-sentence">“{activeTurn.sentence}”</div>
               </div>
 
-              {/* Live Letter-by-Letter Tiles (no length spoiler!) */}
+              {/* Live Letter-by-Letter Tiles (slots shown on T1-T2, hidden on T3-T5) */}
               <div className="live-tiles" aria-live="polite">
-                {displayedInput.length === 0 && !isMyTurn ? (
+                {activeTurn.tier <= 2 ? (
+                  Array.from({
+                    length: Math.max(activeTurn.letterCount, displayedInput.length),
+                  }).map((_, idx) => {
+                    const char = displayedInput[idx] ?? '';
+                    const isCaret = idx === displayedInput.length && isMyTurn;
+                    return (
+                      <div
+                        key={idx}
+                        className={`letter-tile ${char ? 'filled' : 'empty'} ${
+                          isCaret ? 'caret' : ''
+                        }`}
+                      >
+                        {char.toUpperCase()}
+                      </div>
+                    );
+                  })
+                ) : displayedInput.length === 0 && !isMyTurn ? (
                   <div className="tile-waiting-pill">LISTENING...</div>
                 ) : (
                   <>
