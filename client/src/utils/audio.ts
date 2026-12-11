@@ -1,6 +1,6 @@
 import { apiUrl } from './api';
 
-const VOICE_PREF_KEY = 'buzzduel_voice_uri_v1';
+const VOICE_PREF_KEY = 'nectar_voice_uri_v2';
 const AUDIO_PREFS_KEY = 'nectar_audio_prefs_v1';
 
 export const CLOUD_VOICE_URI = 'cloud-neural';
@@ -344,9 +344,20 @@ class AudioEngine {
     return null;
   }
 
-  private playCloudTts(text: string, playbackRate = 1.0): Promise<boolean> {
-    const url = apiUrl(`/api/tts?text=${encodeURIComponent(text)}`);
-    return this.playAudioUrl(url, playbackRate);
+  private async playCloudTts(text: string, playbackRate = 1.0): Promise<boolean> {
+    const cleaned = text.trim().replace(/\s+/g, ' ').slice(0, 180);
+    if (!cleaned) return false;
+
+    // 1. Try Nectar backend /api/tts first (supports OpenAI TTS + server cache)
+    const serverUrl = apiUrl(`/api/tts?text=${encodeURIComponent(cleaned)}`);
+    const playedServer = await this.playAudioUrl(serverUrl, playbackRate);
+    if (playedServer) return true;
+
+    // 2. Direct Google US English neural TTS fallback (works even if backend isn't updated yet)
+    const googleUrl = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en-US&q=${encodeURIComponent(
+      cleaned,
+    )}`;
+    return this.playAudioUrl(googleUrl, playbackRate);
   }
 
   private playAudioUrl(url: string, playbackRate = 1.0): Promise<boolean> {
