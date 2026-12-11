@@ -90,6 +90,7 @@ class AudioEngine {
   private preferredVoice: SpeechSynthesisVoice | null = null;
   private selectedUri: string = CLOUD_VOICE_URI;
   private activeHtmlAudio: HTMLAudioElement | null = null;
+  private serverTtsAvailable: boolean | null = null;
   private speakSequenceId = 0;
   private leadInIndex = 0;
   private pronounceCache = new Map<string, PronounceApiResponse>();
@@ -348,12 +349,18 @@ class AudioEngine {
     const cleaned = text.trim().replace(/\s+/g, ' ').slice(0, 180);
     if (!cleaned) return false;
 
-    // 1. Try Nectar backend /api/tts first (supports OpenAI TTS + server cache)
-    const serverUrl = apiUrl(`/api/tts?text=${encodeURIComponent(cleaned)}`);
-    const playedServer = await this.playAudioUrl(serverUrl, playbackRate);
-    if (playedServer) return true;
+    // 1. Try Nectar backend /api/tts if not already known unavailable
+    if (this.serverTtsAvailable !== false) {
+      const serverUrl = apiUrl(`/api/tts?text=${encodeURIComponent(cleaned)}`);
+      const playedServer = await this.playAudioUrl(serverUrl, playbackRate);
+      if (playedServer) {
+        this.serverTtsAvailable = true;
+        return true;
+      }
+      this.serverTtsAvailable = false;
+    }
 
-    // 2. Direct Google US English neural TTS fallback (works even if backend isn't updated yet)
+    // 2. Direct Google US English neural TTS (works across Firefox, Brave, Chrome, Safari)
     const googleUrl = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en-US&q=${encodeURIComponent(
       cleaned,
     )}`;
